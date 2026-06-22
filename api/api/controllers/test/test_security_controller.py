@@ -6,11 +6,13 @@ import sys
 from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
 
 import pytest
+from connexion import ProblemException
 from connexion.lifecycle import ConnexionResponse
 from connexion.testing import TestContext
 
 from api.controllers.util import JSON_CONTENT_TYPE
 from api.controllers.test.utils import CustomAffectedItems
+from api.middlewares import AUTH_CONTEXT_MAX_PAYLOAD_SIZE
 
 with patch('wazuh.common.wazuh_uid'):
     with patch('wazuh.common.wazuh_gid'):
@@ -46,6 +48,7 @@ def mock_request():
     with TestContext(operation=operation):
         with patch('api.controllers.security_controller.request', MagicMock) as m_req:
             m_req.json = AsyncMock(side_effect=lambda: {'ctx': ''} )
+            m_req.headers = {'content-length': '0'}
             m_req.get = MagicMock(return_value=None)
             m_req.query_params = MagicMock()
             m_req.query_params.get = MagicMock(return_value=None)
@@ -1034,3 +1037,17 @@ async def test_delete_security_config(mock_exc, mock_dapi, mock_remove, mock_dfu
             mock_exc.assert_called_once_with(mock_dfunc.return_value)
             mock_remove.assert_called_once_with(f_kwargs)
             assert isinstance(result, ConnexionResponse)
+
+
+@pytest.mark.asyncio
+@patch('api.controllers.security_controller.DistributedAPI.distribute_function', return_value=AsyncMock())
+@patch('api.controllers.security_controller.DistributedAPI.__init__', return_value=None)
+@patch('api.controllers.security_controller.raise_if_exc', return_value=CustomAffectedItems())
+@patch('api.controllers.security_controller.generate_token', return_value='token')
+async def test_run_as_login_oversized_payload(mock_token, mock_exc, mock_dapi,
+                                              mock_dfunc, mock_request):
+    """run_as_login must reject payloads larger than AUTH_CONTEXT_MAX_PAYLOAD with 413."""
+    mock_request.headers = {'content-length': str(AUTH_CONTEXT_MAX_PAYLOAD_SIZE + 1)}
+    with pytest.raises(ProblemException) as exc_info:
+        await run_as_login(user='001')
+    assert exc_info.value.status == 413
