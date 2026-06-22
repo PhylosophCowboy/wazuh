@@ -42,6 +42,9 @@ LOGIN_ENDPOINT = '/security/user/authenticate'
 # Authentication context hash key
 HASH_AUTH_CONTEXT_KEY = 'hash_auth_context'
 
+# Allowed upper bound for auth_context payload
+AUTH_CONTEXT_MAX_PAYLOAD_SIZE = 8 * 1024
+
 # API secure headers
 server = Server().set("Wazuh")
 csp = ContentSecurityPolicy().set('none')
@@ -259,9 +262,9 @@ class WazuhAccessLoggerMiddleware(BaseHTTPMiddleware):
         prev_time = time.time()
 
         body = await request.body()
-        if body:
+        if len(body) <= AUTH_CONTEXT_MAX_PAYLOAD_SIZE:
             try:
-                # Load the request body to the _json field before calling the controller so it's cached before the stream 
+                # Load the request body to the _json field before calling the controller so it's cached before the stream
                 # is consumed. If there's a json error we skip it so it's handled later.
                 # Related to https://github.com/wazuh/wazuh/issues/24060.
                 _ = await request.json()
@@ -304,28 +307,28 @@ class CheckExpectHeaderMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: ConnexionRequest, call_next: RequestResponseEndpoint) -> Response:
         """Check for specific request headers and generate error 417 if conditions are not met.
-                
+
         Parameters
         ----------
             request : Request
             HTTP Request received.
         call_next :  RequestResponseEndpoint
             Endpoint callable to be executed.
-        
+
         Returns
         -------
             Returned response.
         """
-        
+
         if 'Expect' not in request.headers:
             response = await call_next(request)
             return response
         else:
             expect_value = request.headers["Expect"].lower()
-            
+
             if expect_value != '100-continue':
                 raise ExpectFailedException(status=417, title="Expectation failed", detail="Unknown Expect")
-            
+
             if 'Content-Length' in request.headers:
                 content_length = int(request.headers["Content-Length"])
                 max_upload_size = configuration.api_conf["max_upload_size"]
@@ -333,6 +336,6 @@ class CheckExpectHeaderMiddleware(BaseHTTPMiddleware):
                     raise ExpectFailedException(status=417, title="Expectation failed",
                                                 detail=f"Maximum content size limit ({max_upload_size}) exceeded "
                                                        f"({content_length} bytes read)")
-                
+
         response = await call_next(request)
         return response
