@@ -198,3 +198,42 @@ def test_get_engine_metrics_ko(mock_client_cls):
     assert isinstance(response, AffectedItemsWazuhResult)
     assert response.total_affected_items == 0
     assert response.render()['data']['failed_items'][0]['error']['code'] == 2021
+
+
+STATUS_DATA = {
+    "status": "OK",
+    "ready": True,
+    "spaces": {"standard": {"available": True, "enabled": True, "status": "ready", "hash": "abc",
+                            "last_successful_update": 1}},
+    "ioc": {"connection": {"available": True, "status": "ready", "hash": "def", "last_successful_update": 1}},
+    "geo": {"city": {"available": True, "status": "ready", "hash": "ghi", "last_successful_update": 1}},
+}
+
+
+@patch('wazuh.stats.EngineHTTPClient')
+def test_get_engine_status(mock_client_cls):
+    mock_client = MagicMock()
+    mock_client.get_status.return_value = STATUS_DATA
+    mock_client_cls.return_value = mock_client
+
+    response = stats.get_engine_status()
+
+    assert isinstance(response, AffectedItemsWazuhResult)
+    assert response.total_affected_items == 1
+    assert response.affected_items[0] == STATUS_DATA
+    assert not response.failed_items
+
+
+@patch('wazuh.stats.EngineHTTPClient')
+def test_get_engine_status_ko(mock_client_cls):
+    from wazuh.core.exception import WazuhInternalError
+
+    mock_client = MagicMock()
+    mock_client.get_status.side_effect = WazuhInternalError(2021)
+    mock_client_cls.return_value = mock_client
+
+    response = stats.get_engine_status()
+
+    assert isinstance(response, AffectedItemsWazuhResult)
+    assert response.total_affected_items == 0
+    assert response.render()['data']['failed_items'][0]['error']['code'] == 2021

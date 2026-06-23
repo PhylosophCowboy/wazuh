@@ -181,6 +181,36 @@ def get_engine_metrics() -> AffectedItemsWazuhResult:
     return result
 
 
+def get_engine_status() -> AffectedItemsWazuhResult:
+    """Fetch the Engine readiness status from the local analysisd socket.
+
+    Returns
+    -------
+    AffectedItemsWazuhResult
+        Engine status (global readiness plus per-resource state of spaces, IOC
+        and geo databases) as the single affected item.
+    """
+    result = AffectedItemsWazuhResult(
+        all_msg='Engine status was successfully retrieved',
+        some_msg='Could not retrieve engine status',
+        none_msg='Could not retrieve engine status',
+    )
+
+    client = None
+    try:
+        client = EngineHTTPClient()
+        data = client.get_status()
+        result.affected_items.append(data)
+    except WazuhException as e:
+        result.add_failed_item(id_='engine', error=e)
+    finally:
+        if client is not None:
+            client.close()
+
+    result.total_affected_items = len(result.affected_items)
+    return result
+
+
 @expose_resources(actions=["agent:read"], resources=["agent:id:{agent_list}"], post_proc_func=None)
 def get_agents_component_stats_json(agent_list: list = None, component: str = None) -> AffectedItemsWazuhResult:
     """Get statistics of an agent's component.
