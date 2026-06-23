@@ -3,7 +3,8 @@
 # This program is a free software; you can redistribute it and/or modify it under the terms of GPLv2
 
 import json
-import regex
+import re
+import threading
 from collections import defaultdict
 from typing import Union
 
@@ -14,6 +15,20 @@ MAX_FIND_ITEM_DEPTH = 8
 
 # Sets the timeout for regex (seconds)
 REGEX_TIMEOUT = 0.1
+
+
+def _match_with_timeout(pattern: re.Pattern, string: str, timeout: float):
+    """Run pattern.match in a daemon thread, returning None if it exceeds timeout."""
+    result = [None]
+
+    def _run():
+        result[0] = pattern.match(string)
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(timeout)
+    return result[0] if not t.is_alive() else None
+
 
 class RBAChecker:
     """
@@ -141,13 +156,13 @@ class RBAChecker:
         counter = 0
         for index, value in enumerate(auth_context):
             for v in role_chunk:
-                regex = self.check_regex(v)
-                if regex:
-                    try:
-                        if regex.match(value, timeout=REGEX_TIMEOUT):
-                            counter += 1
-                    except TimeoutError:
+                pattern = self.check_regex(v)
+                if pattern:
+                    result = _match_with_timeout(pattern, value, REGEX_TIMEOUT)
+                    if result is None:
                         return 0
+                    if result:
+                        counter += 1
                 else:
                     if value == v:
                         counter += 1
@@ -212,7 +227,7 @@ class RBAChecker:
 
         return None
 
-    def check_regex(self, expression: str) -> Union[regex.Pattern, bool]:
+    def check_regex(self, expression: str) -> Union[re.Pattern, bool]:
         """Check if a certain string is a regular expression.
 
         Parameters
@@ -222,7 +237,7 @@ class RBAChecker:
 
         Returns
         -------
-        regex.Pattern or bool
+        re.Pattern or bool
             Compiled regex if a valid regex is provided else return False.
         """
         if isinstance(expression, str):
@@ -230,8 +245,8 @@ class RBAChecker:
                 return False
             try:
                 pattern = ''.join(expression[self._initial_index_for_regex:-2])
-                return regex.compile(pattern)
-            except regex.error:
+                return re.compile(pattern)
+            except re.error:
                 return False
         return False
 
@@ -259,29 +274,29 @@ class RBAChecker:
         # We're not in the deep end yet.
         if isinstance(role_chunk, dict) and isinstance(auth_context, dict):
             for key_rule, value_rule in role_chunk.items():
-                regex = self.check_regex(key_rule)
-                if regex:
+                pattern = self.check_regex(key_rule)
+                if pattern:
                     for key_auth in auth_context.keys():
-                        try:
-                            if regex.match(key_auth, timeout=REGEX_TIMEOUT):
-                                validator_counter += self.match_item(role_chunk[key_rule], auth_context[key_auth], mode)
-                        except TimeoutError:
+                        result = _match_with_timeout(pattern, key_auth, REGEX_TIMEOUT)
+                        if result is None:
                             return 0
+                        if result:
+                            validator_counter += self.match_item(role_chunk[key_rule], auth_context[key_auth], mode)
                 if key_rule in auth_context.keys():
                     validator_counter += self.match_item(role_chunk[key_rule], auth_context[key_rule], mode)
         # It's a possible end
         else:
             role_chunk, auth_context = self.preprocess_to_list(role_chunk, auth_context)
-            regex = self.check_regex(role_chunk)
-            if regex:
+            pattern = self.check_regex(role_chunk)
+            if pattern:
                 if not isinstance(auth_context, list):
                     auth_context = [auth_context]
                 for context in auth_context:
-                    try:
-                        if regex.match(context, timeout=REGEX_TIMEOUT):
-                            return 1
-                    except TimeoutError:
+                    result = _match_with_timeout(pattern, context, REGEX_TIMEOUT)
+                    if result is None:
                         return 0
+                    if result:
+                        return 1
             if role_chunk == auth_context:
                 return 1
             if isinstance(role_chunk, str):
