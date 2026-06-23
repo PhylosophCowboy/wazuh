@@ -138,7 +138,7 @@ public:
         : m_httpRequest(httpRequest ? httpRequest : &THttpRequest::instance())
         , m_queueId(std::move(queueId))
         , m_dbPath((std::filesystem::path(std::move(basePath)) / m_queueId).string())
-        , m_logTag(callerName.empty() ? "indexer-connector" : callerName + " (indexer-connector)")
+        , m_logTag(composeTag(callerName, "indexer-connector"))
     {
         if (m_queueId.empty())
         {
@@ -202,8 +202,8 @@ public:
         }
 
         std::lock_guard lock(G_CREDENTIAL_MUTEX);
-        static auto username = Keystore::get(INDEXER_COLUMN, USER_KEY);
-        static auto password = Keystore::get(INDEXER_COLUMN, PASSWORD_KEY);
+        static auto username = Keystore::get(INDEXER_COLUMN, USER_KEY, m_logTag);
+        static auto password = Keystore::get(INDEXER_COLUMN, PASSWORD_KEY, m_logTag);
         if (username.empty() && password.empty())
         {
             username = "wazuh-server";
@@ -381,7 +381,8 @@ public:
 
                     ++itemIndex;
                 }
-            });
+            },
+            m_logTag);
 
         m_dispatcher = std::make_unique<ThreadDispatchQueue>(
             [this](std::queue<std::string>& dataQueue)
@@ -505,6 +506,7 @@ public:
                                     {});
             },
             m_dbPath,
+            m_logTag,
             ElementsPerBulk,
             m_maxQueueSize,
             RetryDelay,
