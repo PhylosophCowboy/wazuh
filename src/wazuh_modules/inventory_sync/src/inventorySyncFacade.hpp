@@ -1053,7 +1053,7 @@ public:
                                           res.context->agentId.c_str());
                                 try
                                 {
-                                    m_indexerConnector->deleteByQuery(index, res.context->agentId);
+                                    m_indexerConnector->deleteByQuery(index, res.context->agentId, m_clusterName);
                                     hasDeleteByQueryEnqueued = true;
                                 }
                                 catch (const std::exception& e)
@@ -1079,7 +1079,7 @@ public:
                             {
                                 try
                                 {
-                                    m_indexerConnector->deleteByQuery(index, res.context->agentId);
+                                    m_indexerConnector->deleteByQuery(index, res.context->agentId, m_clusterName);
                                     hasDeleteByQueryEnqueued = true;
                                 }
                                 catch (const std::exception& e)
@@ -1123,13 +1123,16 @@ public:
                                     throw InventorySyncException("Invalid data message");
                                 }
 
-                                // Validate the per-document index against the inventory_sync domain rule
+                                // Validate the per-document index against the agent's authorized
+                                // state-index scope (GHSA-w865-hx9g-rmc8): an out-of-scope index here
+                                // would let the agent write/forge documents into another module's or
+                                // the manager's security-state index.
                                 const auto rawIndex = data->index() ? data->index()->string_view() : std::string_view();
-                                if (!isInventoryStateIndex(rawIndex))
+                                if (!isAgentScopedStateIndex(rawIndex))
                                 {
                                     logWarn(LOGGER_DEFAULT_TAG,
                                             "InventorySyncFacade::start: skipping bulk entry for session %llu - "
-                                            "index '%.*s' does not belong to wazuh-states-* family.",
+                                            "index '%.*s' is outside the agent's authorized state-index scope.",
                                             res.context->sessionId,
                                             static_cast<int>(rawIndex.size()),
                                             rawIndex.data());

@@ -119,12 +119,17 @@ public:
     ~IndexerConnectorSync();
 
     /**
-     * @brief Publish a message into the queue map.
+     * @brief Stage a delete-by-query operation scoped to a single agent.
      *
-     * @param message Message to be published.
-     * @param index Index name.
+     * @param index Target index name.
+     * @param agentId Agent whose documents must be deleted (wazuh.agent.id filter).
+     * @param clusterName Manager-authoritative cluster name. When non-empty, the delete
+     *                    is additionally scoped by wazuh.cluster.name so an agent in one
+     *                    cluster cannot delete same-ID agents' state in another cluster
+     *                    sharing the indexer (GHSA-w865-hx9g-rmc8). Must be sourced from
+     *                    the manager configuration, never from the agent message.
      */
-    void deleteByQuery(const std::string& index, const std::string& agentId);
+    void deleteByQuery(const std::string& index, const std::string& agentId, const std::string& clusterName = {});
 
     /**
      * @brief Execute an update by query operation on OpenSearch/Elasticsearch.

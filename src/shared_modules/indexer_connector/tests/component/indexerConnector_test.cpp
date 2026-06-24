@@ -295,6 +295,43 @@ TEST_F(IndexerConnectorTest, SyncDeleteByQueryAndFlush)
 }
 
 /**
+ * @brief When a manager-authoritative cluster name is supplied, the delete query is
+ * scoped by both wazuh.agent.id and wazuh.cluster.name so that an agent in one
+ * cluster cannot delete same-ID agents' state in another cluster sharing the
+ * indexer (GHSA-w865-hx9g-rmc8).
+ */
+TEST_F(IndexerConnectorTest, SyncDeleteByQueryScopedByClusterName)
+{
+    std::atomic<bool> callbackCalled {false};
+    std::string receivedBody;
+
+    m_indexerServers[A_IDX]->setPublishCallback(
+        [&](const std::string& body)
+        {
+            receivedBody = body;
+            callbackCalled = true;
+        });
+
+    nlohmann::json config;
+    config["hosts"] = nlohmann::json::array({A_ADDRESS});
+    IndexerConnectorSync connector(config);
+
+    const std::string agentId {"001"};
+    const std::string clusterName {"prod-cluster"};
+    connector.deleteByQuery(INDEXER_NAME, agentId, clusterName);
+    ASSERT_NO_THROW(connector.flush());
+
+    ASSERT_TRUE(callbackCalled);
+
+    const auto body = nlohmann::json::parse(receivedBody);
+    const auto& filter = body["query"]["bool"]["filter"];
+    ASSERT_TRUE(filter.is_array());
+    ASSERT_EQ(filter.size(), 2u);
+    EXPECT_EQ(filter[0]["terms"]["wazuh.agent.id"], nlohmann::json::array({agentId}));
+    EXPECT_EQ(filter[1]["term"]["wazuh.cluster.name"], clusterName);
+}
+
+/**
  * @brief IDs containing characters that require JSON escaping (control bytes,
  * backslashes, double quotes) are transmitted correctly over real HTTP so that
  * the server receives a valid, parseable bulk line.
