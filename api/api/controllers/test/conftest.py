@@ -2,7 +2,7 @@
 # Created by Wazuh, Inc. <info@wazuh.com>.
 # This program is a free software; you can redistribute it and/or modify it under the terms of GPLv2
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from connexion.testing import TestContext
@@ -18,4 +18,5 @@ def mock_request(request):
         with patch(f'api.controllers.{controller_name}.request') as m_req:
             m_req.query_params.get = lambda key, default: None
             m_req.context = {'token_info': {'rbac_policies': {}}}
+            m_req.body = AsyncMock(return_value=b'')
             yield m_req

@@ -4,7 +4,8 @@
 
 import json
 import os
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
+from wazuh.rbac.auth_context import RBAChecker, MAX_FIND_ITEM_DEPTH
 
 import pytest
 from sqlalchemy import create_engine
@@ -104,3 +105,34 @@ def test_auth_roles(db_setup):
                     else:
                         assert len(test.get_user_roles()) == 0
         roles = values()[1]
+
+
+def _make_checker(auth_context=None):
+    """Return an RBAChecker with no DB interaction."""
+    with patch('wazuh.rbac.auth_context.orm.RolesManager') as mock_rm, \
+         patch('wazuh.rbac.auth_context.orm.RulesManager'):
+        mock_rm.return_value.__enter__.return_value.get_roles.return_value = []
+        return RBAChecker(auth_context=auth_context or {})
+
+
+def test_process_lists_regex_timeout_returns_zero():
+    """A ReDoS pattern must time out and return 0 rather than hanging."""
+    checker = _make_checker()
+    # (a+)+$ is a classic catastrophic backtracking pattern
+    redos_role = ["r'(a+)+$'"]
+    # Long string with no match forces the engine to exhaust all paths
+    evil_input = ["a" * 50 + "b"]
+    result = checker.process_lists(redos_role, evil_input, mode='MATCH')
+    assert result == 0
+
+
+def test_find_item_depth_limit_returns_false():
+    """find_item must return False when nesting exceeds MAX_FIND_ITEM_DEPTH."""
+    checker = _make_checker()
+    # Build a dict nested one level deeper than the allowed maximum
+    deep = {"leaf": "value"}
+    for _ in range(MAX_FIND_ITEM_DEPTH + 1):
+        deep = {"level": deep}
+    # Confirm it returns False and does not raise RecursionError
+    result = checker.find_item({"leaf": "value"}, auth_context=deep, mode='FIND')
+    assert result is False

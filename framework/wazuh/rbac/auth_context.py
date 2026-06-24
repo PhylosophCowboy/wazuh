@@ -4,10 +4,30 @@
 
 import json
 import re
+import threading
 from collections import defaultdict
 from typing import Union
 
 from wazuh.rbac import orm
+
+# Sets the find_item recursive max depth
+MAX_FIND_ITEM_DEPTH = 8
+
+# Sets the timeout for regex (seconds)
+REGEX_TIMEOUT = 0.1
+
+
+def _match_with_timeout(pattern: re.Pattern, string: str, timeout: float):
+    """Run pattern.match in a daemon thread, returning None if it exceeds timeout."""
+    result = [None]
+
+    def _run():
+        result[0] = pattern.match(string)
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(timeout)
+    return result[0] if not t.is_alive() else None
 
 
 class RBAChecker:
@@ -136,9 +156,12 @@ class RBAChecker:
         counter = 0
         for index, value in enumerate(auth_context):
             for v in role_chunk:
-                regex = self.check_regex(v)
-                if regex:
-                    if regex.match(value):
+                pattern = self.check_regex(v)
+                if pattern:
+                    result = _match_with_timeout(pattern, value, REGEX_TIMEOUT)
+                    if result is None:
+                        return 0
+                    if result:
                         counter += 1
                 else:
                     if value == v:
@@ -221,10 +244,9 @@ class RBAChecker:
             if not expression.startswith(self._regex_prefix):
                 return False
             try:
-                regex = ''.join(expression[self._initial_index_for_regex:-2])
-                regex = re.compile(regex)
-                return regex
-            except:
+                pattern = ''.join(expression[self._initial_index_for_regex:-2])
+                return re.compile(pattern)
+            except re.error:
                 return False
         return False
 
@@ -252,22 +274,28 @@ class RBAChecker:
         # We're not in the deep end yet.
         if isinstance(role_chunk, dict) and isinstance(auth_context, dict):
             for key_rule, value_rule in role_chunk.items():
-                regex = self.check_regex(key_rule)
-                if regex:
+                pattern = self.check_regex(key_rule)
+                if pattern:
                     for key_auth in auth_context.keys():
-                        if regex.match(key_auth):
+                        result = _match_with_timeout(pattern, key_auth, REGEX_TIMEOUT)
+                        if result is None:
+                            return 0
+                        if result:
                             validator_counter += self.match_item(role_chunk[key_rule], auth_context[key_auth], mode)
                 if key_rule in auth_context.keys():
                     validator_counter += self.match_item(role_chunk[key_rule], auth_context[key_rule], mode)
         # It's a possible end
         else:
             role_chunk, auth_context = self.preprocess_to_list(role_chunk, auth_context)
-            regex = self.check_regex(role_chunk)
-            if regex:
+            pattern = self.check_regex(role_chunk)
+            if pattern:
                 if not isinstance(auth_context, list):
                     auth_context = [auth_context]
                 for context in auth_context:
-                    if regex.match(context):
+                    result = _match_with_timeout(pattern, context, REGEX_TIMEOUT)
+                    if result is None:
+                        return 0
+                    if result:
                         return 1
             if role_chunk == auth_context:
                 return 1
@@ -282,7 +310,7 @@ class RBAChecker:
         return False
 
     def find_item(self, role_chunk: Union[list, dict], auth_context: dict = None, mode: str = 'FIND',
-                  role_id: int = None) -> bool:
+                  role_id: int = None, depth: int = 0) -> bool:
         """This function will use the match function and will launch it recursively on all the authorization context
         tree, on all the levels.
 
@@ -296,6 +324,8 @@ class RBAChecker:
             FIND -> MATCH | FIND$ -> MATCH$.
         role_id : int
             ID of the current role.
+        depth : int
+            Current depth level reached in recursive calls.
 
         Returns
         -------
@@ -303,6 +333,10 @@ class RBAChecker:
             True if the item was found, false otherwise.
         """
         auth_context = self.authorization_context if auth_context is None else auth_context
+
+        if depth >= MAX_FIND_ITEM_DEPTH:
+            return False
+
         mode = self.set_mode(mode, role_id)
 
         validator_counter = self.match_item(role_chunk, auth_context, mode)
@@ -313,12 +347,12 @@ class RBAChecker:
             if self.match_item(role_chunk, value, mode):
                 return True
             elif isinstance(value, dict):
-                if self.find_item(role_chunk, value, mode=mode):
+                if self.find_item(role_chunk, value, mode=mode, depth=depth + 1):
                     return True
             elif isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        if self.find_item(role_chunk, v, mode=mode):
+                        if self.find_item(role_chunk, v, mode=mode, depth=depth + 1):
                             return True
 
         return False

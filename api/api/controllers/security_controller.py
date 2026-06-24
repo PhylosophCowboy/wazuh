@@ -5,7 +5,7 @@
 import logging
 import re
 
-from connexion import request
+from connexion import request, ProblemException
 from connexion.lifecycle import ConnexionResponse
 
 from api.encoder import dumps
