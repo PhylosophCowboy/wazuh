@@ -5,6 +5,7 @@
 """
 
 import pytest
+import time
 
 from pathlib import Path
 from wazuh_testing.tools.simulators.agent_simulator import connect
@@ -96,6 +97,9 @@ def test_protocols_communication(test_configuration, test_metadata, configure_lo
     message = EXAMPLE_MESSAGE_EVENT
 
     callback = callbacks.generate_callback(".*")
+
+    # Wait 10 seconds until remoted is fully initialized.
+    time.sleep(10)
 
     sender, injector = connect(agent, protocol = test_metadata['protocol1'], manager_port = test_metadata['port'])
 
