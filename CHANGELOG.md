@@ -3,6 +3,12 @@ All notable changes to this project will be documented in this file.
 
 ## [v4.14.7]
 
+### Manager
+
+#### Fixed
+
+- Bounded decompressed size when processing cluster sync archives to prevent memory exhaustion. ([#37119](https://github.com/wazuh/wazuh/pull/37119))
+
 ## [v4.14.6]
 
 ### Manager
