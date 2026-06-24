@@ -85,6 +85,7 @@ All notable changes to this project will be documented in this file.
 - Protected against double `vdFirst` scan. ([#35778](https://github.com/wazuh/wazuh/issues/35778))
 - Fixed the wrong value of the `wazuh.cluster.name` field in metrics indices. ([#35967](https://github.com/wazuh/wazuh/issues/35967))
 - Resolved relative indexer certificate paths. ([#36089](https://github.com/wazuh/wazuh/issues/36089))
+- Fixed unbound inventory-sync index selection that allowed an enrolled agent to delete or forge manager-generated vulnerability state. ([GHSA-w865-hx9g-rmc8](https://github.com/wazuh/wazuh/security/advisories/GHSA-w865-hx9g-rmc8))
 
 ### Agent
 
