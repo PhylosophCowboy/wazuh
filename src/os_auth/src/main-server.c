@@ -83,7 +83,7 @@ static void help_authd(char * home_path)
     print_out("    -g <group>  Group to run as. Default: %s.", GROUPGLOBAL);
     print_out("    -D <dir>    Directory to chdir into. Default: %s.", home_path);
     print_out("    -p <port>   Manager port. Default: %d.", DEFAULT_PORT);
-    print_out("    -P          Enable shared password authentication, at %s or random.", AUTHD_PASS);
+    print_out("    -P          Force shared-password enrollment on (already enabled by default); password read from %s or generated.", AUTHD_PASS);
     print_out("    -c          SSL cipher list (default: %s)", DEFAULT_CIPHERS);
     print_out("    -v <path>   Full path to CA certificate used to verify clients.");
     print_out("    -s          Used with -v, enable source host verification.");
@@ -119,7 +119,6 @@ int main(int argc, char **argv)
     int run_foreground = 0;
     gid_t gid;
     const char *group = GROUPGLOBAL;
-    char buf[4096 + 1];
 
     pthread_t thread_local_server = 0;
     pthread_t thread_remote_server = 0;
@@ -542,42 +541,27 @@ int main(int argc, char **argv)
 
         /* Check if password is enabled */
         if (config.flags.use_password) {
-            fp = wfopen(AUTHD_PASS, "r");
-            buf[0] = '\0';
+            if (config.worker_node) {
+                /* The enrollment password is owned by the master and delivered to
+                 * workers through cluster synchronization (etc/authd.pass). Workers
+                 * never generate their own; if it has not been synchronized yet it is
+                 * picked up lazily on the first request (see process_message). */
+                authpass = w_authd_read_password(AUTHD_PASS);
 
-            /* Checking if there is a custom password file */
-            if (fp) {
-                fseek(fp, 0, SEEK_END);
-
-                if (ftell(fp) <= 1) {
-                    merror("Empty password provided.");
-                    exit(1);
-                }
-
-                fseek(fp, 0, SEEK_SET);
-
-                buf[4096] = '\0';
-                char *ret = fgets(buf, 4095, fp);
-
-                if (ret && strlen(buf) > 2) {
-                    /* Remove newline */
-                    if (buf[strlen(buf) - 1] == '\n') {
-                        buf[strlen(buf) - 1] = '\0';
-                    }
-                    authpass = strdup(buf);
-                }
-
-                fclose(fp);
-            }
-
-            if (buf[0] != '\0') {
-                mdebug1("Accepting connections on port %hu. Using password specified on file: %s", config.port, AUTHD_PASS);
-            } else {
-                /* Getting temporary pass. */
-                if (authpass = w_generate_random_pass(), authpass) {
-                    mdebug1("Accepting connections on port %hu. Random password chosen for agent authentication: %s", config.port, authpass);
+                if (authpass) {
+                    mdebug1("Accepting connections on port %hu. Using password synchronized from the master node.", config.port);
                 } else {
-                    merror_exit("Unable to generate random password. Exiting.");
+                    mwarn("Shared-password enrollment is enabled but '%s' has not been synchronized from the master node yet. Enrollment requests will be rejected until it is available.", AUTHD_PASS);
+                }
+            } else {
+                bool pass_generated = false;
+
+                authpass = w_authd_load_password(AUTHD_PASS, &pass_generated);
+
+                if (pass_generated) {
+                    minfo("Accepting connections on port %hu. A new authentication password was generated and written to '%s'", config.port, AUTHD_PASS);
+                } else {
+                    mdebug1("Accepting connections on port %hu. Using password specified on file: %s", config.port, AUTHD_PASS);
                 }
             }
         } else {
@@ -688,6 +672,22 @@ static void process_message(struct client *client) {
     char* new_key = NULL;
 
     mdebug2("Request received: <%s>", client->read_buffer);
+
+    /* On a worker the password is synchronized from the master and may not have been
+     * available when authd started; pick it up lazily once it has been synced. */
+    if (config.flags.use_password && config.worker_node && authpass == NULL) {
+        authpass = w_authd_read_password(AUTHD_PASS);
+    }
+
+    /* Fail closed: if shared-password enrollment is required but no password is available
+     * (e.g. a worker still awaiting the master's synchronized authd.pass), reject the
+     * request instead of validating against a NULL password (which would skip the check). */
+    if (config.flags.use_password && authpass == NULL) {
+        merror("Enrollment password required but not available yet. Rejecting request from %s.", client->ip);
+        snprintf(client->write_buffer, MAX_SSL_MSG_SIZE, "ERROR: Enrollment password not available. Unable to add agent");
+        client->write_len = strlen(client->write_buffer);
+        return;
+    }
 
     if (OS_SUCCESS == w_auth_parse_data(client->read_buffer, response, authpass, client->ip, &client->agentname, &client->centralized_group, &key_hash)) {
         if (config.worker_node) {

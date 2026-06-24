@@ -47,10 +47,10 @@ Remove all previous keys for an agent when it re-enrolls with the same name.
 
 Require agents to provide a shared enrollment password.
 
-- **Default value**: `no`
+- **Default value**: `no` (the configuration shipped by the installer sets it to `yes`)
 - **Allowed values**: `yes`, `no`
 
-When enabled, place the password in `/var/wazuh-manager/etc/authd.pass` (one line, no trailing newline).
+When enabled, the password is read from `/var/wazuh-manager/etc/authd.pass` (one line). If that file does not exist, `wazuh-authd` generates a random password, writes it to the file, and reuses it on subsequent startups. The generated password is never written to the logs; only a message stating that a new password was generated and persisted is logged. An existing but empty `authd.pass` file is rejected at startup.
 
 ### remote_enrollment
 
@@ -173,7 +173,7 @@ Accept enrollment from agents running a newer Wazuh version than the manager.
   <port>1515</port>
   <use_source_ip>no</use_source_ip>
   <purge>yes</purge>
-  <use_password>no</use_password>
+  <use_password>yes</use_password>
   <ssl_verify_host>no</ssl_verify_host>
   <ssl_manager_cert>/var/wazuh-manager/etc/sslmanager.cert</ssl_manager_cert>
   <ssl_manager_key>/var/wazuh-manager/etc/sslmanager.key</ssl_manager_key>

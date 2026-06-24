@@ -10,6 +10,7 @@
 
 #include <shared.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include "auth.h"
 #include "defs.h"
 #include "os_err.h"
@@ -529,4 +530,107 @@ char *w_generate_random_pass()
     free(rand4);
     os_free(str1);
     return(fstring);
+}
+
+char *w_authd_load_password(const char *path, bool *generated) {
+    FILE *fp;
+
+    *generated = false;
+
+    /* If the password file exists, use its contents (existing behavior) */
+    if (fp = wfopen(path, "r"), fp) {
+        char buf[4096 + 1];
+        char *pass = NULL;
+
+        if (fgets(buf, sizeof(buf) - 1, fp)) {
+            size_t len = strlen(buf);
+
+            if (len > 0 && buf[len - 1] == '\n') {
+                /* Remove newline */
+                buf[--len] = '\0';
+            } else if (len == sizeof(buf) - 2) {
+                /* Buffer filled before reaching a newline: the password line is longer
+                 * than we can read. Fail instead of silently using a truncated value. */
+                fclose(fp);
+                merror_exit("Authentication password in '%s' is too long.", path);
+            }
+
+            if (len > 2) {
+                pass = strdup(buf);
+            }
+        }
+
+        fclose(fp);
+
+        /* Fail closed: an existing file that is empty, unreadable, or whose first line
+         * is too short must never silently disable password enrollment. */
+        if (!pass) {
+            merror_exit("Invalid password provided in '%s'.", path);
+        }
+
+        return pass;
+    }
+
+    /* No password file: generate a new one and persist it. Create the file with a
+     * restrictive umask so the secret is never written to a world-readable file
+     * (avoids the create-then-chmod race window). */
+    char *pass = w_generate_random_pass();
+
+    if (!pass) {
+        merror_exit("Unable to generate random password. Exiting.");
+    }
+
+    mode_t old_umask = umask(0137);
+    fp = wfopen(path, "w");
+    umask(old_umask);
+
+    if (!fp) {
+        int saved_errno = errno;
+        os_free(pass);
+        merror_exit("Unable to write authentication password to '%s': %s", path, strerror(saved_errno));
+    }
+
+    /* Verify the whole password (plus newline) reached the file; a partial write
+     * would persist a credential that no longer matches the one handed out. */
+    if (fprintf(fp, "%s\n", pass) != (int)(strlen(pass) + 1)) {
+        fclose(fp);
+        os_free(pass);
+        merror_exit("Unable to persist authentication password to '%s'.", path);
+    }
+
+    if (fclose(fp) != 0) {
+        int saved_errno = errno;
+        os_free(pass);
+        merror_exit("Unable to close authentication password file '%s': %s", path, strerror(saved_errno));
+    }
+
+    *generated = true;
+    return pass;
+}
+
+char *w_authd_read_password(const char *path) {
+    FILE *fp;
+
+    /* Read-only: never generate and never terminate the process. Used by cluster
+     * workers, whose enrollment password is owned by the master and delivered through
+     * cluster synchronization; a worker must not invent its own. */
+    if (fp = wfopen(path, "r"), !fp) {
+        return NULL;
+    }
+
+    char buf[4096 + 1];
+    char *pass = NULL;
+
+    buf[0] = '\0';
+
+    if (fgets(buf, sizeof(buf) - 1, fp) && strlen(buf) > 2) {
+        /* Remove newline */
+        if (buf[strlen(buf) - 1] == '\n') {
+            buf[strlen(buf) - 1] = '\0';
+        }
+        pass = strdup(buf);
+    }
+
+    fclose(fp);
+    return pass;
 }

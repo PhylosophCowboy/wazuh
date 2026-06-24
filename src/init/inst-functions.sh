@@ -71,7 +71,9 @@ DisableAuthd()
     echo "    <port>1515</port>" >> $NEWCONFIG
     echo "    <use_source_ip>no</use_source_ip>" >> $NEWCONFIG
     echo "    <purge>yes</purge>" >> $NEWCONFIG
-    echo "    <use_password>no</use_password>" >> $NEWCONFIG
+    # use_password is pre-set to yes (even though authd ships disabled here) so that
+    # shared-password enrollment is on by default once the operator enables authd.
+    echo "    <use_password>yes</use_password>" >> $NEWCONFIG
     echo "    <ciphers>HIGH:!ADH:!EXP:!MD5:!RC4:!3DES:!CAMELLIA:@STRENGTH</ciphers>" >> $NEWCONFIG
     echo "    <!-- <ssl_agent_ca></ssl_agent_ca> -->" >> $NEWCONFIG
     echo "    <ssl_verify_host>no</ssl_verify_host>" >> $NEWCONFIG

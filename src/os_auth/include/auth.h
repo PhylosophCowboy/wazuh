@@ -198,6 +198,40 @@ cJSON* local_add(const char *id,
  */
 char *w_generate_random_pass();
 
+/**
+ * @brief Load the enrollment shared password, generating and persisting one if needed.
+ *
+ * If @p path exists, its first line is used as the password (existing behavior). An
+ * existing file that is empty, unreadable, or whose first line is too short or too long
+ * is treated as a fatal misconfiguration. If @p path does not exist, a random password is
+ * generated and persisted to the file, which is created with restrictive permissions
+ * (0640) before any content is written. The generated password is never logged.
+ *
+ * On any unrecoverable condition (invalid existing file, generation failure, or unable
+ * to persist the file) this function logs the error and terminates the process via
+ * merror_exit, so it never returns NULL.
+ *
+ * @param path Path to the password file (typically AUTHD_PASS).
+ * @param[out] generated Set to true when a new password was generated and persisted,
+ *                       false when it was read from an existing file.
+ * @return char* Newly allocated password string (caller owns); never NULL.
+ */
+char *w_authd_load_password(const char *path, bool *generated);
+
+/**
+ * @brief Read the enrollment shared password without ever generating or persisting one.
+ *
+ * Intended for cluster worker nodes: the password is owned by the master and delivered
+ * to workers through cluster synchronization, so a worker must never generate its own.
+ * This function only reads @p path and returns its first line (newline stripped). It
+ * never generates a password, never writes the file, and never terminates the process.
+ *
+ * @param path Path to the password file (typically AUTHD_PASS).
+ * @return char* Newly allocated password string (caller owns), or NULL when the file is
+ *               missing, empty, too short, or unreadable (e.g. not synchronized yet).
+ */
+char *w_authd_read_password(const char *path);
+
 extern char shost[512];
 extern keystore keys;
 extern volatile int write_pending;

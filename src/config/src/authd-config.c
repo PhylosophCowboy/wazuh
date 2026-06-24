@@ -71,6 +71,10 @@ int Read_Authd(const OS_XML *xml, XML_NODE node, void *d1, __attribute__((unused
     config->port = 1515;
     config->flags.use_source_ip = 0;
     config->flags.clear_removed = 0;
+    /* Default when <use_password> is omitted. The configuration shipped by the
+     * installer enables it (etc/templates/config/generic/auth.template), so new
+     * installations get shared-password enrollment; kept disabled here so upgrades
+     * whose config omits the option preserve the previous behavior. */
     config->flags.use_password = 0;
     config->ciphers = strdup("HIGH:!ADH:!EXP:!MD5:!RC4:!3DES:!CAMELLIA:@STRENGTH");
     config->flags.verify_host = 0;
